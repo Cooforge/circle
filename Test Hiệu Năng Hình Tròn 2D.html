@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test Hiệu Năng Hình Tròn 2D</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #161c24;
+      --surface-hover: #1f2732;
+      --border: #2a3441;
+      --border-strong: #3c4a5c;
+      --text: #eef2f6;
+      --text-muted: #8b99aa;
+      --accent: #3b82f6;
+      --accent-soft: #1d3252;
+      --accent-text: #93c5fd;
+      --good: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --canvas-bg: #11161d;
+    }
+
+    html[data-theme="light"] {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-hover: #eef2f6;
+      --border: #d7dee6;
+      --border-strong: #b8c4d1;
+      --text: #111827;
+      --text-muted: #5b6777;
+      --accent: #2563eb;
+      --accent-soft: #e6effd;
+      --accent-text: #1d4ed8;
+      --good: #16a34a;
+      --warn: #d97706;
+      --bad: #dc2626;
+      --canvas-bg: #f9fbfd;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.4;
+    }
+
+    .app {
+      min-height: 100vh;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+      user-select: none;
+    }
+
+    button:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    button.primary:hover {
+      opacity: 0.92;
+    }
+
+    /* Main Workspace */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 216px;
+      gap: 14px;
+      align-items: start;
+    }
+
+    .workspace.panel-collapsed {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    /* Left: Square Stage + Compact Metrics */
+    .stage-column {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+      width: 100%;
+    }
+
+    .stats-bar {
+      width: 100%;
+      max-width: 620px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .stat-value {
+      font-size: 20px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+
+    .stat-value.good { color: var(--good); }
+    .stat-value.warn { color: var(--warn); }
+    .stat-value.bad  { color: var(--bad); }
+
+    /* Square Frame — Flat, No Shadow, No 3D */
+    .square-frame {
+      position: relative;
+      width: 100%;
+      max-width: 620px;
+      aspect-ratio: 1 / 1;
+      background: var(--canvas-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    #stage {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .mode-pill {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+
+    .mode-pill.auto-active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+
+    /* Compact FPS Graph */
+    .spark-card {
+      width: 100%;
+      max-width: 620px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .spark-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    #sparkline {
+      width: 100%;
+      height: 44px;
+      display: block;
+    }
+
+    /* Right: Collapsible Vertical Preset List */
+    .preset-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      max-height: calc(620px + 132px);
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .preset-panel.collapsed .panel-header {
+      border-bottom: none;
+    }
+
+    .panel-title {
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .preset-panel.collapsed .panel-title {
+      display: none;
+    }
+
+    .collapse-btn {
+      padding: 4px 8px;
+      font-size: 11px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+
+    .preset-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .preset-panel.collapsed .preset-list {
+      display: none;
+    }
+
+    .preset-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      text-align: left;
+      border-radius: 8px;
+      background: transparent;
+      border: 1px solid transparent;
+    }
+
+    .preset-btn:hover {
+      background: var(--surface-hover);
+      border-color: var(--border);
+    }
+
+    .preset-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
+
+    .preset-btn.auto-btn {
+      border: 1px solid var(--border);
+      margin-bottom: 4px;
+    }
+
+    .preset-btn.auto-btn.active {
+      border-color: var(--accent);
+    }
+
+    .preset-tag {
+      font-size: 10px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .preset-btn.active .preset-tag {
+      color: var(--accent-text);
+    }
+
+    /* Subtle Auto note */
+    .auto-speed-bar {
+      padding: 8px 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .preset-panel.collapsed .auto-speed-bar {
+      display: none;
+    }
+
+    .auto-speed-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .auto-speed-row input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* Responsive */
+    @media (max-width: 780px) {
+      .workspace,
+      .workspace.panel-collapsed {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .stats-bar {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .preset-panel {
+        max-height: 360px;
+      }
+
+      .preset-panel.collapsed {
+        max-height: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"></div>
+        <div>
+          <h1>Test Hiệu Năng Hình Tròn</h1>
+          <div class="brand-sub">Khung vuông 2D phẳng · Đứng yên · Không bóng · Không 3D</div>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <button id="toggleRunBtn" class="primary" type="button">Tạm dừng</button>
+        <button id="resetBtn" type="button">Đặt lại</button>
+        <button id="themeBtn" type="button">Nền sáng</button>
+      </div>
+    </header>
+
+    <main id="workspace" class="workspace">
+      <section class="stage-column">
+        <div class="stats-bar">
+          <div class="stat-card">
+            <span class="stat-label">FPS (mục tiêu 60/60)</span>
+            <span id="fpsVal" class="stat-value good">60/60</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Số hình tròn</span>
+            <span id="countVal" class="stat-value">1</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Thời gian khung</span>
+            <span id="msVal" class="stat-value">16.7 ms</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Đỉnh Auto</span>
+            <span id="peakVal" class="stat-value">1</span>
+          </div>
+        </div>
+
+        <div class="square-frame" id="squareFrame">
+          <canvas id="stage"></canvas>
+          <div id="modePill" class="mode-pill auto-active">Auto mượt (không giới hạn)</div>
+        </div>
+
+        <div class="spark-card">
+          <div class="spark-header">
+            <span>Biểu đồ FPS trực tiếp (60 khung gần nhất)</span>
+            <span id="sparkRange">Đạt 60/60 · 0–60 FPS</span>
+          </div>
+          <canvas id="sparkline"></canvas>
+        </div>
+      </section>
+
+      <aside id="presetPanel" class="preset-panel" aria-label="Danh sách số lượng hình tròn">
+        <div class="panel-header">
+          <span class="panel-title">Số lượng hình tròn</span>
+          <button id="collapseBtn" class="collapse-btn" type="button">Thu gọn</button>
+        </div>
+
+        <div id="presetList" class="preset-list"></div>
+
+        <div class="auto-speed-bar">
+          <div class="auto-speed-row">
+            <span>Tốc độ tăng Auto</span>
+            <span id="autoSpeedLabel">Mượt</span>
+          </div>
+          <input id="autoSpeed" type="range" min="1" max="5" step="1" value="2" aria-label="Tốc độ tăng Auto" />
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Exact requested presets (Vietnamese formatting uses dots as thousand separators)
+      const PRESETS = [
+        1, 5, 10, 25, 50, 100, 250, 500, 750,
+        1000, 1250, 1500, 1750, 2000, 2500, 3000,
+        4000, 5000, 7500, 10000, 12500, 15000, 17500, 20000
+      ];
+
+      // Curated flat, vibrant, shadow-free, 3D-free 2D palette
+      const PALETTE_DARK = [
+        '#38bdf8', '#60a5fa', '#818cf8', '#a78bfa',
+        '#f472b6', '#fb7185', '#fb923c', '#fbbf24',
+        '#4ade80', '#2dd4bf', '#22d3ee', '#f8fafc'
+      ];
+
+      const PALETTE_LIGHT = [
+        '#0284c7', '#2563eb', '#4f46e5', '#7c3aed',
+        '#db2777', '#e11d48', '#ea580c', '#d97706',
+        '#16a34a', '#0d9488', '#0891b2', '#334155'
+      ];
+
+      const SPEED_LABELS = {
+        1: 'Chậm',
+        2: 'Mượt',
+        3: 'Vừa',
+        4: 'Nhanh',
+        5: 'Rất nhanh'
+      };
+
+      const SPEED_MULT = {
+        1: 0.45,
+        2: 1.0,
+        3: 2.0,
+        4: 3.6,
+        5: 6.0
+      };
+
+      // DOM refs
+      const workspace = document.getElementById('workspace');
+      const presetPanel = document.getElementById('presetPanel');
+      const collapseBtn = document.getElementById('collapseBtn');
+      const presetList = document.getElementById('presetList');
+      const squareFrame = document.getElementById('squareFrame');
+      const stage = document.getElementById('stage');
+      const ctx = stage.getContext('2d', { alpha: false });
+      const sparkCanvas = document.getElementById('sparkline');
+      const sctx = sparkCanvas.getContext('2d');
+
+      const toggleRunBtn = document.getElementById('toggleRunBtn');
+      const resetBtn = document.getElementById('resetBtn');
+      const themeBtn = document.getElementById('themeBtn');
+      const modePill = document.getElementById('modePill');
+      const autoSpeedInput = document.getElementById('autoSpeed');
+      const autoSpeedLabel = document.getElementById('autoSpeedLabel');
+
+      const fpsVal = document.getElementById('fpsVal');
+      const countVal = document.getElementById('countVal');
+      const msVal = document.getElementById('msVal');
+      const peakVal = document.getElementById('peakVal');
+      const sparkRange = document.getElementById('sparkRange');
+
+      // Format integers using Vietnamese dot separator (e.g., 20.000)
+      function formatNum(n) {
+        return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+      }
+
+      // Theme state
+      let theme = 'dark';
+      let palette = PALETTE_DARK;
+      let bgHex = '#11161d';
+      try {
+        const savedTheme = localStorage.getItem('circle_bench_theme');
+        if (savedTheme === 'light' || savedTheme === 'dark') {
+          theme = savedTheme;
+        }
+      } catch (e) {}
+
+      // Offscreen flat 2D circle sprite atlas (no shadow, no gradient, no 3D)
+      // Medium visual size: crisp flat circle with a clean thin inner ring.
+      const SPRITE_SIZE = 44; // logical pixels for atlas sprite
+      const SPRITE_DRAW_SIZE = 20; // medium drawn diameter (radius 10px)
+      let spriteAtlas = null;
+
+      function buildSpriteAtlas() {
+        const cols = palette.length;
+        const canvas = document.createElement('canvas');
+        canvas.width = SPRITE_SIZE * cols;
+        canvas.height = SPRITE_SIZE;
+        const aCtx = canvas.getContext('2d');
+        aCtx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const rOuter = SPRITE_SIZE * 0.44;
+        const cy = SPRITE_SIZE * 0.5;
+
+        for (let i = 0; i < cols; i++) {
+          const cx = i * SPRITE_SIZE + SPRITE_SIZE * 0.5;
+
+          // Pure solid flat 2D circle (no border, no inner ring, no shadow, no 3D)
+          aCtx.beginPath();
+          aCtx.arc(cx, cy, rOuter, 0, Math.PI * 2);
+          aCtx.fillStyle = palette[i];
+          aCtx.fill();
+        }
+        spriteAtlas = canvas;
+      }
+
+      function applyTheme(nextTheme) {
+        theme = nextTheme;
+        document.documentElement.setAttribute('data-theme', theme);
+        palette = theme === 'light' ? PALETTE_LIGHT : PALETTE_DARK;
+        bgHex = theme === 'light' ? '#f9fbfd' : '#11161d';
+        themeBtn.textContent = theme === 'light' ? 'Nền tối' : 'Nền sáng';
+        try {
+          localStorage.setItem('circle_bench_theme', theme);
+        } catch (e) {}
+        buildSpriteAtlas();
+        if (!isRunning) {
+          drawScene();
+          drawSparkline();
+        }
+      }
+
+      // Logical square coordinate space (independent of DPR)
+      let stageSize = 600;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      // TypedArray particle pool — zero per-frame object allocation, dynamically growable for unlimited Auto
+      let capacity = 25000;
+      let px = new Float32Array(capacity);
+      let py = new Float32Array(capacity);
+      let vx = new Float32Array(capacity);
+      let vy = new Float32Array(capacity);
+      let colorIdx = new Uint8Array(capacity);
+      let sizeScale = new Float32Array(capacity);
+      let initializedCount = 0;
+
+      function initCircle(i) {
+        // Medium consistent sizes with gentle aesthetic variety
+        sizeScale[i] = 0.85 + Math.random() * 0.42;
+        const half = (SPRITE_DRAW_SIZE * sizeScale[i]) * 0.5;
+        const span = Math.max(20, stageSize - half * 2);
+        px[i] = half + Math.random() * span;
+        py[i] = half + Math.random() * span;
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 95 + Math.random() * 120; // px/sec (lively, smooth 2D motion)
+        vx[i] = Math.cos(angle) * speed;
+        vy[i] = Math.sin(angle) * speed;
+        colorIdx[i] = (i + Math.floor(Math.random() * palette.length)) % palette.length;
+      }
+
+      function ensureCapacity(needed) {
+        if (needed <= capacity) return;
+        let nextCap = capacity;
+        while (nextCap < needed) {
+          nextCap = Math.floor(nextCap * 1.5);
+        }
+        const nPx = new Float32Array(nextCap);
+        const nPy = new Float32Array(nextCap);
+        const nVx = new Float32Array(nextCap);
+        const nVy = new Float32Array(nextCap);
+        const nC = new Uint8Array(nextCap);
+        const nS = new Float32Array(nextCap);
+
+        nPx.set(px);
+        nPy.set(py);
+        nVx.set(vx);
+        nVy.set(vy);
+        nC.set(colorIdx);
+        nS.set(sizeScale);
+
+        px = nPx;
+        py = nPy;
+        vx = nVx;
+        vy = nVy;
+        colorIdx = nC;
+        sizeScale = nS;
+        capacity = nextCap;
+      }
+
+      function populateUpTo(target) {
+        ensureCapacity(target);
+        if (target > initializedCount) {
+          for (let i = initializedCount; i < target; i++) {
+            initCircle(i);
+          }
+          initializedCount = target;
+        }
+      }
+
+      // Benchmark State
+      let mode = 'auto'; // 'auto' or 'fixed'
+      let activeCount = 1;
+      let autoFloat = 1;
+      let peakAuto = 1;
+      let autoDirection = 'up'; // 'up' | 'hold' | 'down'
+      let isRunning = true;
+      let autoSpeedLevel = 2;
+
+      // Smooth timing & FPS tracking
+      let rafId = null;
+      let lastTime = 0;
+      let smoothDt = 1 / 60;
+      let smoothFps = 60;
+      let displayFpsFloat = 60;
+      let displayMsFloat = 16.7;
+      let uiAccum = 0;
+      const fpsHistory = new Float32Array(60);
+      let fpsHistIdx = 0;
+      let fpsHistFilled = 0;
+
+      // Build vertical preset list
+      const btnMap = new Map();
+      let autoBtnEl = null;
+
+      function buildPresetButtons() {
+        presetList.innerHTML = '';
+
+        autoBtnEl = document.createElement('button');
+        autoBtnEl.type = 'button';
+        autoBtnEl.className = 'preset-btn auto-btn active';
+        autoBtnEl.innerHTML = '<span>Auto</span><span class="preset-tag">Không giới hạn</span>';
+        autoBtnEl.addEventListener('click', function () {
+          setModeAuto();
+        });
+        presetList.appendChild(autoBtnEl);
+
+        for (let i = 0; i < PRESETS.length; i++) {
+          const val = PRESETS[i];
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'preset-btn';
+          btn.dataset.count = String(val);
+          btn.innerHTML = '<span>' + formatNum(val) + '</span><span class="preset-tag">cố định</span>';
+          btn.addEventListener('click', function () {
+            setModeFixed(val);
+          });
+          presetList.appendChild(btn);
+          btnMap.set(val, btn);
+        }
+      }
+
+      function updateActiveButtonUI() {
+        if (autoBtnEl) {
+          autoBtnEl.classList.toggle('active', mode === 'auto');
+        }
+        btnMap.forEach(function (btn, val) {
+          btn.classList.toggle('active', mode === 'fixed' && activeCount === val);
+        });
+
+        if (mode === 'auto') {
+          modePill.textContent = 'Auto mượt (không giới hạn)';
+          modePill.classList.add('auto-active');
+        } else {
+          modePill.textContent = 'Cố định: ' + formatNum(activeCount) + ' hình tròn';
+          modePill.classList.remove('auto-active');
+        }
+      }
+
+      function setModeAuto() {
+        mode = 'auto';
+        autoFloat = Math.max(1, activeCount);
+        updateActiveButtonUI();
+      }
+
+      function setModeFixed(count) {
+        mode = 'fixed';
+        populateUpTo(count);
+        activeCount = count;
+        autoFloat = count;
+        countVal.textContent = formatNum(activeCount);
+        updateActiveButtonUI();
+        if (!isRunning) {
+          drawScene();
+        }
+      }
+
+      // Responsive Square Canvas Resize
+      function resizeStage() {
+        const rect = squareFrame.getBoundingClientRect();
+        const nextSize = Math.max(200, Math.floor(Math.min(rect.width, rect.height)));
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const prevSize = stageSize;
+        stageSize = nextSize;
+
+        stage.width = Math.floor(stageSize * dpr);
+        stage.height = Math.floor(stageSize * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Rescale existing circle coordinates smoothly inside the new square frame
+        if (prevSize > 0 && initializedCount > 0 && prevSize !== stageSize) {
+          const ratio = stageSize / prevSize;
+          for (let i = 0; i < initializedCount; i++) {
+            px[i] *= ratio;
+            py[i] *= ratio;
+          }
+        }
+
+        // Sparkline resize
+        const sRect = sparkCanvas.getBoundingClientRect();
+        sparkCanvas.width = Math.max(120, Math.floor(sRect.width * dpr));
+        sparkCanvas.height = Math.max(36, Math.floor(44 * dpr));
+        sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        if (!isRunning) {
+          drawScene();
+          drawSparkline();
+        }
+      }
+
+      // Physics update — flat 2D bounce inside square frame
+      function updatePhysics(dt) {
+        const clampedDt = Math.max(0.004, Math.min(0.05, dt || 0.016));
+        const size = stageSize;
+        const drawHalfBase = SPRITE_DRAW_SIZE * 0.5;
+        const n = activeCount;
+
+        for (let i = 0; i < n; i++) {
+          const half = drawHalfBase * sizeScale[i];
+          let x = px[i] + vx[i] * clampedDt;
+          let y = py[i] + vy[i] * clampedDt;
+
+          if (x < half) {
+            x = half;
+            vx[i] = Math.abs(vx[i]);
+          } else if (x > size - half) {
+            x = size - half;
+            vx[i] = -Math.abs(vx[i]);
+          }
+
+          if (y < half) {
+            y = half;
+            vy[i] = Math.abs(vy[i]);
+          } else if (y > size - half) {
+            y = size - half;
+            vy[i] = -Math.abs(vy[i]);
+          }
+
+          px[i] = x;
+          py[i] = y;
+        }
+      }
+
+      // Smooth continuous Auto scaler driven by live FPS (increases and decreases smoothly)
+      // Never jumps in discrete preset steps like 1, 5, 10, 25, 50.
+      function updateAuto(dt) {
+        if (mode !== 'auto') return;
+
+        const speed = SPEED_MULT[autoSpeedLevel] || 1.0;
+        let rate = 0;
+
+        // Strict 60/60 FPS target: increase smoothly when sustaining 60/60,
+        // hold briefly at 58-59, and ease down below 58 to find true 60 FPS max.
+        const roundedSmoothFps = Math.min(60, Math.round(smoothFps));
+
+        if (roundedSmoothFps >= 60) {
+          rate = (8 + autoFloat * 0.20) * speed;
+          autoDirection = 'up';
+        } else if (roundedSmoothFps >= 58) {
+          rate = 0;
+          autoDirection = 'hold';
+        } else if (roundedSmoothFps >= 45) {
+          rate = -(5 + autoFloat * 0.12) * speed;
+          autoDirection = 'down';
+        } else {
+          rate = -(12 + autoFloat * 0.24) * speed;
+          autoDirection = 'down';
+        }
+
+        if (rate === 0) return;
+
+        // Cap per-frame delta so transitions always look smooth and never skip like presets
+        const maxPerFrame = Math.max(1, Math.min(28, Math.ceil(autoFloat * 0.025 + 1.5)));
+        const rawDelta = rate * dt;
+        const delta = Math.max(-maxPerFrame, Math.min(maxPerFrame, rawDelta));
+
+        autoFloat = Math.max(1, autoFloat + delta);
+        const nextCount = Math.max(1, Math.floor(autoFloat));
+
+        if (nextCount > activeCount) {
+          if (nextCount + 2000 > capacity) {
+            ensureCapacity(Math.floor(capacity * 1.5));
+          }
+          populateUpTo(nextCount);
+          activeCount = nextCount;
+          if (activeCount > peakAuto) {
+            peakAuto = activeCount;
+          }
+        } else if (nextCount < activeCount) {
+          activeCount = nextCount;
+        }
+      }
+
+      // Render flat 2D circles
+      function drawScene() {
+        ctx.fillStyle = bgHex;
+        ctx.fillRect(0, 0, stageSize, stageSize);
+
+        const atlas = spriteAtlas;
+        if (!atlas) return;
+
+        const n = activeCount;
+        const sp = SPRITE_SIZE;
+        const base = SPRITE_DRAW_SIZE;
+
+        for (let i = 0; i < n; i++) {
+          const d = base * sizeScale[i];
+          const half = d * 0.5;
+          const sx = colorIdx[i] * sp;
+          ctx.drawImage(atlas, sx, 0, sp, sp, px[i] - half, py[i] - half, d, d);
+        }
+      }
+
+      // Render crisp flat FPS sparkline
+      function drawSparkline() {
+        const w = sparkCanvas.width / dpr;
+        const h = sparkCanvas.height / dpr;
+        sctx.clearRect(0, 0, w, h);
+
+        // Reference line at 60/60 FPS target
+        const maxFps = 60;
+        const y60 = h - (60 / maxFps) * (h - 6) - 3;
+        sctx.beginPath();
+        sctx.strokeStyle = theme === 'dark' ? 'rgba(139,153,170,0.25)' : 'rgba(91,103,119,0.25)';
+        sctx.lineWidth = 1;
+        sctx.setLineDash([3, 3]);
+        sctx.moveTo(0, y60);
+        sctx.lineTo(w, y60);
+        sctx.stroke();
+        sctx.setLineDash([]);
+
+        if (fpsHistFilled < 2) return;
+
+        sctx.beginPath();
+        const step = w / 59;
+        const start = fpsHistFilled < 60 ? 0 : fpsHistIdx;
+
+        for (let i = 0; i < fpsHistFilled; i++) {
+          const idx = (start + i) % 60;
+          const fps = Math.min(maxFps, Math.max(0, fpsHistory[idx]));
+          const x = i * step;
+          const y = h - (fps / maxFps) * (h - 6) - 3;
+          if (i === 0) {
+            sctx.moveTo(x, y);
+          } else {
+            sctx.lineTo(x, y);
+          }
+        }
+
+        sctx.strokeStyle = smoothFps >= 50 ? (theme === 'dark' ? '#22c55e' : '#16a34a')
+          : smoothFps >= 30 ? (theme === 'dark' ? '#f59e0b' : '#d97706')
+          : (theme === 'dark' ? '#ef4444' : '#dc2626');
+        sctx.lineWidth = 2;
+        sctx.lineJoin = 'round';
+        sctx.stroke();
+      }
+
+      // Update DOM metrics calmly so FPS ticks smoothly step-by-step
+      function updateStatsUI() {
+        const targetFpsCapped = Math.min(60, smoothFps);
+        const fpsDiff = targetFpsCapped - displayFpsFloat;
+        const maxStep = 1; // step slowly (at most ±1 FPS per readout update)
+        if (Math.abs(fpsDiff) <= maxStep) {
+          displayFpsFloat = targetFpsCapped;
+        } else {
+          displayFpsFloat += Math.sign(fpsDiff) * maxStep;
+        }
+
+        const targetMs = smoothDt * 1000;
+        displayMsFloat += (targetMs - displayMsFloat) * 0.14;
+
+        const displayFps = Math.min(60, Math.max(0, Math.round(displayFpsFloat)));
+
+        fpsVal.textContent = displayFps + '/60';
+        fpsVal.classList.remove('good', 'warn', 'bad');
+        if (displayFps >= 58) {
+          fpsVal.classList.add('good');
+        } else if (displayFps >= 40) {
+          fpsVal.classList.add('warn');
+        } else {
+          fpsVal.classList.add('bad');
+        }
+
+        countVal.textContent = formatNum(activeCount);
+        msVal.textContent = displayMsFloat.toFixed(1) + ' ms';
+        peakVal.textContent = formatNum(peakAuto);
+
+        if (mode === 'auto') {
+          if (autoDirection === 'up') {
+            modePill.textContent = 'Auto ↑ tăng (đạt 60/60)';
+          } else if (autoDirection === 'down') {
+            modePill.textContent = 'Auto ↓ giảm về 60/60';
+          } else {
+            modePill.textContent = 'Auto = giữ mốc 60/60';
+          }
+        }
+
+        const statusText = displayFps >= 60 ? 'Đạt 60/60' : displayFps >= 50 ? 'Gần đạt' : 'Chưa đạt';
+        sparkRange.textContent = statusText + ' · 0–60 FPS';
+      }
+
+      // Main animation loop
+      function tick(now) {
+        if (!isRunning) {
+          rafId = null;
+          return;
+        }
+
+        if (lastTime === 0) {
+          lastTime = now;
+        }
+        const rawDt = (now - lastTime) / 1000;
+        lastTime = now;
+        const safeDt = (rawDt > 0 && rawDt < 0.25) ? rawDt : 0.016;
+
+        if (rawDt > 0 && rawDt < 0.25) {
+          // Calm exponential smoothing keeps FPS transitions steady
+          smoothDt = smoothDt * 0.95 + rawDt * 0.05;
+          smoothFps = 1 / Math.max(0.001, smoothDt);
+        }
+
+        updateAuto(safeDt > 0.1 ? 0.016 : safeDt);
+        drawScene();
+
+        uiAccum += safeDt;
+        if (uiAccum >= 0.16) {
+          uiAccum = 0;
+          updateStatsUI();
+          fpsHistory[fpsHistIdx] = displayFpsFloat;
+          fpsHistIdx = (fpsHistIdx + 1) % 60;
+          if (fpsHistFilled < 60) fpsHistFilled++;
+          drawSparkline();
+        }
+
+        rafId = requestAnimationFrame(tick);
+      }
+
+      function startLoop() {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+        }
+        lastTime = 0;
+        rafId = requestAnimationFrame(tick);
+      }
+
+      // Event listeners
+      toggleRunBtn.addEventListener('click', function () {
+        isRunning = !isRunning;
+        toggleRunBtn.textContent = isRunning ? 'Tạm dừng' : 'Tiếp tục';
+        if (isRunning) {
+          startLoop();
+        } else if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      });
+
+      resetBtn.addEventListener('click', function () {
+        activeCount = 1;
+        autoFloat = 1;
+        peakAuto = 1;
+        autoDirection = 'up';
+        mode = 'auto';
+        fpsHistIdx = 0;
+        fpsHistFilled = 0;
+        smoothDt = 1 / 60;
+        smoothFps = 60;
+        displayFpsFloat = 60;
+        displayMsFloat = 16.7;
+        populateUpTo(1);
+        initCircle(0);
+        updateActiveButtonUI();
+        updateStatsUI();
+        drawScene();
+        drawSparkline();
+      });
+
+      themeBtn.addEventListener('click', function () {
+        applyTheme(theme === 'dark' ? 'light' : 'dark');
+      });
+
+      collapseBtn.addEventListener('click', function () {
+        const isCollapsed = presetPanel.classList.toggle('collapsed');
+        workspace.classList.toggle('panel-collapsed', isCollapsed);
+        collapseBtn.textContent = isCollapsed ? 'Mở rộng' : 'Thu gọn';
+        // Re-measure square canvas after layout shift
+        requestAnimationFrame(resizeStage);
+      });
+
+      autoSpeedInput.addEventListener('input', function () {
+        autoSpeedLevel = parseInt(autoSpeedInput.value, 10) || 2;
+        autoSpeedLabel.textContent = SPEED_LABELS[autoSpeedLevel] || 'Mượt';
+      });
+
+      window.addEventListener('resize', resizeStage);
+
+      // Initialize app
+      buildPresetButtons();
+      applyTheme(theme);
+      resizeStage();
+      populateUpTo(1);
+      updateActiveButtonUI();
+      updateStatsUI();
+      startLoop();
+    })();
+  </script>
+</body>
+</html>
